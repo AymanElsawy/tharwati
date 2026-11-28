@@ -124,7 +124,8 @@ The summary shows, in the authenticated profile's base currency:
 - total cost basis of those holdings;
 - unrealized gain/loss;
 - unrealized return percentage when a valid positive cost basis exists;
-- valuation coverage as valued holdings out of total holdings;
+- valuation coverage as holdings with both market value and cost basis out of
+  total holdings;
 - a clear Complete, Partial, or Unavailable status.
 
 Unavailable data is never displayed as zero. A legitimate calculated zero is
@@ -145,10 +146,10 @@ allocation:
 - Other.
 
 Brokerage Available Cash is excluded from allocation. Gold, Silver, and every
-non-Brokerage account type are excluded. If portfolio valuation is incomplete,
-the UI must not present a partial allocation as though it described the complete
-portfolio. It shows allocation as unavailable/incomplete with the relevant
-coverage state.
+non-Brokerage account type are excluded. Mobile shows allocation when every
+in-scope holding has a base-currency market value, even if cost-basis FX is
+unavailable. If any holding lacks a base-currency market value, the allocation
+is unavailable.
 
 Allocation percentages use decimal-safe arithmetic. The final displayed group
 receives the rounding residual so the complete displayed allocation totals
@@ -204,15 +205,13 @@ No missing price, FX rate, conversion, or value is substituted with zero.
 
 ### Aggregate totals and completeness
 
-The view model carries nullable totals and coverage metadata explicitly. It
-distinguishes:
+The view model carries nullable totals and coverage metadata explicitly. On
+Mobile, a fully valued holding has both market value and cost basis in the
+profile base currency. The coverage status distinguishes:
 
-- **Complete**: every in-scope positive holding has the required current price
-  and FX conversions.
-- **Partial**: at least one holding can be valued, but one or more in-scope
-  holdings cannot be fully valued.
-- **Unavailable**: holdings exist, but none can be valued sufficiently for the
-  requested total.
+- **Complete**: every in-scope positive holding is fully valued.
+- **Partial**: some in-scope positive holdings are fully valued.
+- **Unavailable**: holdings exist and none are fully valued.
 - **Empty**: there are no positive open holdings in the selected scope.
 
 If the implementation exposes a subtotal for valued holdings in a Partial
@@ -221,10 +220,11 @@ must never be presented as the complete portfolio total or compared against the
 full cost basis to imply performance. An all-or-nothing nullable aggregate is
 also valid and matches the current Flutter account-level behavior.
 
-Cost basis is stored data, but its base-currency aggregate is unavailable when
-the required FX conversion is unavailable. Unrealized gain/loss and return are
-unavailable whenever their comparable market-value or cost-basis inputs are
-unavailable.
+Mobile evaluates each total independently. Invested market value requires a
+market value for every in-scope holding. Total cost basis requires a converted
+cost basis for every in-scope holding and remains available when quotes are
+missing. Unrealized gain/loss requires both complete totals. Unrealized return
+also requires a positive total cost basis.
 
 ### Price labels and retrieval time
 
@@ -260,10 +260,10 @@ When the Portfolio UI displays a Brokerage account's Current Value, it uses:
 
 `Brokerage Current Value = Available Cash + current market value of positive holdings`
 
-Available Cash comes from the existing ledger-projected Brokerage balance, not
-from raw `opening_balance`. Current Value is unavailable when the holdings
-market value or a required FX conversion is unavailable. Available Cash must not
-be relabelled as invested market value or included in unrealized performance.
+Available Cash comes from the existing ledger-projected Brokerage balance.
+Current Value requires both Available Cash and the complete holdings market
+value in the profile base currency. Available Cash is excluded from invested
+market value and unrealized performance.
 
 ## States and behavior
 
@@ -424,8 +424,8 @@ and holding details.
 
 - Mobile loads holdings, projected balances, prices, and current FX through the
   existing authenticated contracts.
-- Aggregate valuation and allocation remain unavailable when required holding
-  evidence is unavailable; valid holding rows retain their evidence.
+- Each Mobile total and the allocation use only their required inputs. Holding
+  rows retain their available values.
 - Shared Brokerage models and securities-allocation primitives prevent duplicate
   asset grouping and decimal rules.
 - Every active Brokerage account remains selectable, including cash-only accounts.

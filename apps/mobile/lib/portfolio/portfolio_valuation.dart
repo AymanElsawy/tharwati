@@ -75,16 +75,9 @@ PortfolioAnalysis valuePortfolio(
       ),
     );
   }
-  final allHoldingsValid = values.every((value) => value.isComplete);
-  final invested = allHoldingsValid
-      ? D.sum(values.map((value) => value.marketValueBase))
-      : null;
-  final cost = allHoldingsValid
-      ? D.sum(values.map((value) => value.costBasisBase))
-      : null;
-  final gain = invested == null || cost == null
-      ? null
-      : D.subtract(invested, cost);
+  final invested = D.sum(values.map((value) => value.marketValueBase));
+  final cost = D.sum(values.map((value) => value.costBasisBase));
+  final gain = D.subtract(invested, cost);
   final returnPercent = gain == null || !D.isPositive(cost)
       ? null
       : D.multiply(D.divide(gain, cost, scale: 10), '100');
@@ -108,10 +101,9 @@ PortfolioAnalysis valuePortfolio(
     final accountValues = values
         .where((value) => value.holding.accountId == account.id)
         .toList();
-    final complete = accountValues.every((value) => value.isComplete);
-    final accountInvested = complete
-        ? D.sum(accountValues.map((value) => value.marketValueBase))
-        : null;
+    final accountInvested = D.sum(
+      accountValues.map((value) => value.marketValueBase),
+    );
     final accountCash = cashFor([account]);
     groups.add(
       PortfolioAccountGroup(
@@ -150,7 +142,7 @@ PortfolioAnalysis valuePortfolio(
     unrealizedReturnPercent: returnPercent,
     availableCashBase: cash,
     currentValueBase: current,
-    allocation: allHoldingsValid
+    allocation: invested != null
         ? calculateSecuritiesAllocation(
             values.map(
               (value) => SecuritiesAllocationValue(

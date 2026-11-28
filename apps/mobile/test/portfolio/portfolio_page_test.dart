@@ -81,11 +81,15 @@ void main() {
     },
   );
 
-  testWidgets('unavailable aggregate is not rendered as zero', (tester) async {
+  testWidgets('missing quotes show cost basis and unavailable market value', (
+    tester,
+  ) async {
     final controller = _readyController(pricesMissing: true);
     await _pump(tester, controller: controller);
     expect(find.text('Unavailable'), findsWidgets);
+    expect(find.text('10.00 USD'), findsOneWidget);
     expect(find.text('0.00 USD'), findsNothing);
+    expect(find.text('0 of 1 holdings fully valued'), findsOneWidget);
     expect(find.text('Incomplete valuation'), findsOneWidget);
     controller.dispose();
   });

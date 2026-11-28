@@ -76,13 +76,47 @@ void main() {
     expect(result.holdings.single.fxStale, isTrue);
   });
 
-  test('missing price makes aggregate and allocation unavailable', () {
+  test('missing quotes keep cost basis available without market totals', () {
     final result = valuePortfolio(source(prices: const {}));
     expect(result.coverage, PortfolioCoverage.unavailable);
     expect(result.investedMarketValueBase, isNull);
+    expect(result.costBasisBase, '10');
+    expect(result.unrealizedGainLossBase, isNull);
+    expect(result.unrealizedReturnPercent, isNull);
+    expect(result.availableCashBase, '5');
     expect(result.currentValueBase, isNull);
     expect(result.allocation, isEmpty);
     expect(result.unavailablePriceAssetIds, {'asset-one'});
+  });
+
+  test('missing cost-basis FX preserves market value and allocation', () {
+    final result = valuePortfolio(
+      source(
+        accounts: [
+          account('broker'),
+          account('foreign', currency: 'EUR'),
+        ],
+        holdings: [
+          holding('one', 'broker'),
+          holding('two', 'foreign', costCurrency: 'EUR', assetType: 'etf'),
+        ],
+        cash: {'broker': '5', 'foreign': '3'},
+        prices: {'asset-one': price('one'), 'asset-two': price('two')},
+      ),
+    );
+    expect(result.coverage, PortfolioCoverage.partial);
+    expect(result.validHoldingCount, 1);
+    expect(result.investedMarketValueBase, '40');
+    expect(result.costBasisBase, isNull);
+    expect(result.unrealizedGainLossBase, isNull);
+    expect(result.unrealizedReturnPercent, isNull);
+    expect(result.allocation.map((item) => item.valueBase), ['20', '20']);
+    expect(result.allocation.map((item) => item.percentage), ['50', '50']);
+    expect(result.unavailableFxPairs, {'EUR/USD'});
+    expect(result.currentValueBase, isNull);
+    expect(result.accountGroups.first.currentValueBase, '25');
+    expect(result.accountGroups.last.investedMarketValueBase, '20');
+    expect(result.accountGroups.last.currentValueBase, isNull);
   });
 
   test('one missing FX preserves individually valid holding evidence', () {
@@ -101,6 +135,8 @@ void main() {
     expect(result.coverage, PortfolioCoverage.partial);
     expect(result.holdings.first.isComplete, isTrue);
     expect(result.investedMarketValueBase, isNull);
+    expect(result.costBasisBase, isNull);
+    expect(result.allocation, isEmpty);
     expect(result.unavailableFxPairs, {'EUR/USD'});
   });
 

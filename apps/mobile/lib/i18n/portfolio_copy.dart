@@ -31,8 +31,9 @@ class PortfolioCopy {
       _ar ? 'الربح/الخسارة غير المحققة' : 'Unrealized Gain/Loss';
   String get returnLabel => _ar ? 'العائد غير المحقق' : 'Unrealized Return';
   String get coverage => _ar ? 'تغطية التقييم' : 'Valuation coverage';
-  String coverageValue(int valid, int total) =>
-      _ar ? '$valid من $total أصل مقيم' : '$valid of $total holdings valued';
+  String coverageValue(int valid, int total) => _ar
+      ? '$valid من $total أصل مقيّم بالكامل'
+      : '$valid of $total holdings fully valued';
   String get cashTitle =>
       _ar ? 'النقد والقيمة الحالية' : 'Cash & Current Value';
   String get availableCash => _ar ? 'النقد المتاح' : 'Available Cash';
