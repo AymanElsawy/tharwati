@@ -26,7 +26,14 @@ import type {
 import {
   calculateGroupedMarketValueAllocation,
   compareDecimals,
+  isOpenQuantity,
 } from "@/lib/financial-calculations"
+import {
+  addDecimals,
+  divideDecimals,
+  multiplyDecimals,
+  subtractDecimals,
+} from "@/lib/financial-calculations/decimal"
 import type { GroupedMarketValueAllocation } from "@/lib/financial-calculations/types"
 import type { Decimal } from "@/lib/supabase/types"
 
@@ -46,7 +53,6 @@ interface NetWorthCalculator {
       balance: Decimal
       currencyCode: string
     }>
-    portfolio: PortfolioValuationResult
   }): Promise<{
     cashAssets: Decimal
     missingCurrencyPairs?: Array<{
@@ -59,13 +65,6 @@ interface NetWorthCalculator {
 
 type Allocation = {
   allocations: GroupedMarketValueAllocation[]
-}
-
-function findAllocation(allocation: Allocation | null, group: string): Decimal {
-  return (
-    allocation?.allocations.find((item) => item.group === group)
-      ?.allocationPercentage ?? "0"
-  )
 }
 
 function largestAllocation(
@@ -117,21 +116,6 @@ function overallHealthStatus(score: number): PortfolioHealthStatus {
   return "at_risk"
 }
 
-function uniqueScopes(
-  source: PortfolioValuationSource
-): PortfolioScopeOption[] {
-  const scopes = new Map<string, PortfolioScopeOption>()
-  for (const holding of source.holdings) {
-    scopes.set(holding.account.id, {
-      id: holding.account.id,
-      name: holding.account.name,
-    })
-  }
-  return [...scopes.values()].sort((left, right) =>
-    left.name.localeCompare(right.name)
-  )
-}
-
 function latestTimestamp(holdings: HoldingValuationResult[]): string {
   return (
     holdings
@@ -172,60 +156,75 @@ export class PortfolioExecutiveService {
       this.balances.getEligibleWealthCashBalances(),
       this.activities.getRecentPostedTransactions(40),
     ])
-    const scopeOptions = uniqueScopes(source)
-    const scopedHoldings = activeScopeId
-      ? source.holdings.filter(
-          (holding) => holding.account.id === activeScopeId
-        )
-      : source.holdings
-    const scopedBalances = activeScopeId
-      ? allBalances.filter((balance) => balance.accountId === activeScopeId)
-      : allBalances
-    const valuation = await this.portfolioCalculator.calculate({
-      baseCurrency: source.baseCurrency,
-      holdings: scopedHoldings,
-    })
-    const netWorth = await this.netWorthCalculator.calculate({
-      baseCurrency: source.baseCurrency,
-      accounts: scopedBalances.map((account) => ({
-        accountId: account.accountId,
-        balance: account.currentBalance,
-        currencyCode: account.currencyCode,
-      })),
-      portfolio: valuation,
-    })
-    const perAccountCash = await Promise.all(
-      scopedBalances.map(async (account) => {
-        const result = await this.netWorthCalculator.calculate({
+    const brokerageBalances = allBalances.filter(
+      (balance) => balance.isActive && balance.accountTypeCode === "brokerage",
+    )
+    const scopeOptions: PortfolioScopeOption[] = brokerageBalances
+      .map(({ accountId, accountName }) => ({ id: accountId, name: accountName }))
+      .sort((left, right) => left.name.localeCompare(right.name))
+    const scopeId = scopeOptions.some((scope) => scope.id === activeScopeId)
+      ? activeScopeId
+      : null
+    const scopedBalances = scopeId
+      ? brokerageBalances.filter((balance) => balance.accountId === scopeId)
+      : brokerageBalances
+    const scopedAccountIds = new Set(scopedBalances.map(({ accountId }) => accountId))
+    const scopedHoldings = source.holdings.filter(
+      (holding) => scopedAccountIds.has(holding.account.id) && isOpenQuantity(holding.quantity),
+    )
+    const [valuation, cashValuations] = await Promise.all([
+      this.portfolioCalculator.calculate({
+        baseCurrency: source.baseCurrency,
+        holdings: scopedHoldings,
+      }),
+      Promise.all(scopedBalances.map(async ({ accountId, currentBalance, currencyCode }) => ({
+        accountId,
+        ...await this.netWorthCalculator.calculate({
           baseCurrency: source.baseCurrency,
-          accounts: [
-            {
-              accountId: account.accountId,
-              balance: account.currentBalance,
-              currencyCode: account.currencyCode,
-            },
-          ],
-          portfolio: {
-            baseCurrency: source.baseCurrency,
-            holdings: [],
-            totalMarketValueBase: "0",
-            totalCostBasisBase: "0",
-            totalUnrealizedGainLossBase: "0",
-            totalUnrealizedReturnPercent: null,
-            valuedHoldingsCount: 0,
-            missingPriceHoldings: [],
-            missingExchangeRatePairs: [],
-            fxRates: [],
-            completenessStatus: "complete",
-          },
-        })
-        return [
-          account.accountId,
-          (result.missingCurrencyPairs?.length ?? 0) > 0
-            ? null
-            : result.cashAssets,
-        ] as const
-      })
+          accounts: [{ accountId, balance: currentBalance, currencyCode }],
+        }),
+      }))),
+    ])
+    const perAccountCash = new Map(cashValuations.map(
+      ({ accountId, cashAssets, missingCurrencyPairs }) =>
+        [accountId, missingCurrencyPairs?.length ? null : cashAssets] as const,
+    ))
+    const availableCash = [...perAccountCash.values()].reduce<Decimal | null>(
+      (total, cash) => total === null || cash === null ? null : addDecimals(total, cash),
+      "0",
+    )
+    const marketValue = valuation.holdings.every(({ marketValueBase }) => marketValueBase !== null)
+      ? valuation.totalMarketValueBase
+      : null
+    const costBasis = valuation.holdings.every(({ costBasisBase }) => costBasisBase !== null)
+      ? valuation.totalCostBasisBase
+      : null
+    const currentValue = marketValue === null || availableCash === null
+      ? null
+      : addDecimals(marketValue, availableCash)
+    const unrealizedGainLoss = marketValue === null || costBasis === null
+      ? null
+      : subtractDecimals(marketValue, costBasis)
+    const returnRatio = unrealizedGainLoss !== null && costBasis !== null && compareDecimals(costBasis, "0") === 1
+      ? divideDecimals(unrealizedGainLoss, costBasis)
+      : null
+    const fullyValuedCount = valuation.holdings.filter(
+      ({ marketValueBase, costBasisBase }) => marketValueBase !== null && costBasisBase !== null,
+    ).length
+    const completenessStatus = fullyValuedCount === scopedHoldings.length
+      ? "complete"
+      : fullyValuedCount > 0 ? "partial" : "unavailable"
+    const missingPairs = new Set(
+      [
+        ...valuation.missingExchangeRatePairs,
+        ...cashValuations.flatMap(({ missingCurrencyPairs }) => missingCurrencyPairs ?? []),
+      ].map(({ sourceCurrencyCode, destinationCurrencyCode }) =>
+        `${sourceCurrencyCode}/${destinationCurrencyCode}`,
+      ),
+    )
+    const fxRates = new Map(
+      [...(valuation.fxRates ?? []), ...cashValuations.flatMap((cash) => cash.fxRates ?? [])]
+        .map((rate) => [`${rate.sourceCurrencyCode}/${rate.destinationCurrencyCode}`, rate]),
     )
 
     const valuedHoldings = valuation.holdings.filter(
@@ -233,24 +232,15 @@ export class PortfolioExecutiveService {
         holding
       ): holding is HoldingValuationResult & {
         marketValueBase: Decimal
-      } => holding.marketValueBase !== null
+      } => holding.marketValueBase !== null && compareDecimals(holding.marketValueBase, "0") === 1
     )
-    const categoryAllocation = allocationFor([
-      ...(compareDecimals(netWorth.cashAssets, "0") === 1
-        ? [
-            {
-              group: "cash",
-              marketValue: netWorth.cashAssets,
-              currencyCode: source.baseCurrency,
-            },
-          ]
-        : []),
-      ...valuedHoldings.map((holding) => ({
+    const categoryAllocation = allocationFor(
+      valuedHoldings.map((holding) => ({
         group: holding.assetType,
         marketValue: holding.marketValueBase,
         currencyCode: source.baseCurrency,
       })),
-    ])
+    )
     const holdingAllocation = allocationFor(
       valuedHoldings.map((holding) => ({
         group: holding.holdingId,
@@ -275,11 +265,14 @@ export class PortfolioExecutiveService {
           (holding) => holding.holdingId === largestHolding.group
         )
       : null
-    const cashPercent = findAllocation(categoryAllocation, "cash")
-    const categoryCount =
-      categoryAllocation?.allocations.filter(
-        (allocation) => allocation.group !== "cash"
-      ).length ?? 0
+    // Brokerage cash share is separate from the securities allocation.
+    const cashRatio = availableCash === null || currentValue === null
+      ? null
+      : compareDecimals(availableCash, "0") === 1
+        ? divideDecimals(availableCash, currentValue)
+        : "0"
+    const cashPercent = cashRatio === null ? null : multiplyDecimals(cashRatio, "100")
+    const categoryCount = categoryAllocation?.allocations.length ?? 0
     const diversificationScore =
       categoryCount >= 4
         ? 90
@@ -294,8 +287,9 @@ export class PortfolioExecutiveService {
     const allocationScore = largestCategory
       ? thresholdScore(largestCategory.allocationPercentage, "45", "65")
       : 0
-    const cashScore =
-      compareDecimals(netWorth.cashAssets, "0") === -1
+    const cashScore = cashPercent === null
+      ? null
+      : availableCash !== null && compareDecimals(availableCash, "0") === -1
         ? 30
         : compareDecimals(cashPercent, "40") === 1
           ? 45
@@ -306,16 +300,16 @@ export class PortfolioExecutiveService {
       ? thresholdScore(largestCurrency.allocationPercentage, "50", "70")
       : 0
     const missingDataScore =
-      valuation.completenessStatus === "complete"
+      completenessStatus === "complete"
         ? 100
-        : valuation.completenessStatus === "partial"
+        : completenessStatus === "partial"
           ? 45
           : 10
     const factorScores = [
       ["diversification", diversificationScore],
       ["concentration", concentrationScore],
       ["allocation", allocationScore],
-      ["cash", cashScore],
+      ...(cashScore === null ? [] : [["cash", cashScore] as const]),
       ["currency", currencyScore],
       ["missing_data", missingDataScore],
     ] as const
@@ -335,10 +329,9 @@ export class PortfolioExecutiveService {
           )
 
     const insightSnapshot: WealthInsightSnapshot = {
-      allocation: {
-        cashPercent,
-        preferredCashMaximumPercent: "30",
-      },
+      ...(cashPercent === null ? {} : {
+        allocation: { cashPercent, preferredCashMaximumPercent: "30" },
+      }),
       ...(largestHolding && largestHoldingDetails
         ? {
             concentration: {
@@ -359,7 +352,7 @@ export class PortfolioExecutiveService {
         : {}),
       missingData: {
         missingPriceCount: valuation.missingPriceHoldings.length,
-        missingExchangeRateCount: valuation.missingExchangeRatePairs.length,
+        missingExchangeRateCount: missingPairs.size,
       },
     }
     const analysisHoldings = valuation.holdings.map((holding) => {
@@ -383,10 +376,7 @@ export class PortfolioExecutiveService {
       }
     })
     const accountNames = new Map(
-      scopedHoldings.map((holding) => [
-        holding.account.id,
-        holding.account.name,
-      ])
+      scopedBalances.map(({ accountId, accountName }) => [accountId, accountName]),
     )
     const evidenceHoldings = portfolioEvidenceService.buildHoldings(
       scopedHoldings,
@@ -396,26 +386,27 @@ export class PortfolioExecutiveService {
     return {
       baseCurrency: source.baseCurrency,
       scopeOptions,
-      activeScopeId,
+      activeScopeId: scopeId,
       updatedAt: latestTimestamp(valuation.holdings),
-      completenessStatus: valuation.completenessStatus,
+      completenessStatus,
       isEmpty: scopedHoldings.length === 0,
       value: {
-        marketValue: valuation.totalMarketValueBase,
-        costBasis: valuation.totalCostBasisBase,
-        unrealizedGainLoss: valuation.totalUnrealizedGainLossBase,
-        unrealizedReturnPercent: valuation.totalUnrealizedReturnPercent,
+        marketValue,
+        costBasis,
+        availableCash,
+        currentValue,
+        unrealizedGainLoss,
+        unrealizedReturnPercent: returnRatio === null ? null : multiplyDecimals(returnRatio, "100"),
         performanceDirection:
-          valuation.totalUnrealizedGainLossBase === null
+          unrealizedGainLoss === null
             ? "unavailable"
-            : compareDecimals(valuation.totalUnrealizedGainLossBase, "0") === 1
+            : compareDecimals(unrealizedGainLoss, "0") === 1
               ? "positive"
-              : compareDecimals(valuation.totalUnrealizedGainLossBase, "0") ===
-                  -1
+              : compareDecimals(unrealizedGainLoss, "0") === -1
                 ? "negative"
                 : "neutral",
         openHoldingsCount: scopedHoldings.length,
-        valuedHoldingsCount: valuation.valuedHoldingsCount,
+        valuedHoldingsCount: fullyValuedCount,
       },
       health: {
         score: healthScore,
@@ -428,28 +419,27 @@ export class PortfolioExecutiveService {
       insights: generateWealthInsights(insightSnapshot),
       missingData: {
         priceCount: valuation.missingPriceHoldings.length,
-        exchangeRateCount: valuation.missingExchangeRatePairs.length,
+        exchangeRateCount: missingPairs.size,
       },
-      fxRates: netWorth.fxRates,
+      fxRates: [...fxRates.values()],
       analysis: portfolioAnalysisService.build({
         holdings: analysisHoldings,
         baseCurrency: source.baseCurrency,
-        cashValue: netWorth.cashAssets,
         accountNames,
-        partial: valuation.completenessStatus !== "complete",
+        partial: marketValue === null,
       }),
       evidence: {
         holdings: evidenceHoldings,
         custody: portfolioEvidenceService.buildCustody({
           holdings: evidenceHoldings,
           balances: scopedBalances,
-          cashBase: new Map(perAccountCash),
+          cashBase: perAccountCash,
           baseCurrency: source.baseCurrency,
         }),
         activity: portfolioEvidenceService
           .buildActivity(recentActivity)
           .filter(
-            (item) => !activeScopeId || item.accountIds.includes(activeScopeId)
+            (item) => item.accountIds.some((id) => scopedAccountIds.has(id))
           ),
       },
     }

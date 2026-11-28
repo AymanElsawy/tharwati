@@ -112,51 +112,45 @@ export class PortfolioEvidenceService {
     cashBase: ReadonlyMap<string, Decimal | null>
     baseCurrency: string
   }): PortfolioCustodyAccount[] {
-    const accounts = new Map<string, PortfolioCustodyAccount>()
+    const holdingsByAccount = new Map<string, PortfolioHoldingEvidence[]>()
     for (const holding of input.holdings) {
-      const current = accounts.get(holding.accountId)
-      accounts.set(holding.accountId, {
-        accountId: holding.accountId,
-        accountName: holding.accountName,
-        accountType:
-          input.balances.find((item) => item.accountId === holding.accountId)
-            ?.accountTypeCode ?? "investment",
-        accountCurrency:
-          input.balances.find((item) => item.accountId === holding.accountId)
-            ?.currencyCode ?? holding.costCurrency,
-        investmentValueBase: add(
-          current?.investmentValueBase ?? "0",
-          holding.marketValueBase ?? "0"
-        ),
-        projectedCashOriginal:
-          input.balances.find((item) => item.accountId === holding.accountId)
-            ?.currentBalance ?? "0",
-        projectedCashBase: input.cashBase.get(holding.accountId) ?? null,
-        totalContributionBase: null,
-        holdingCount: (current?.holdingCount ?? 0) + 1,
-        percentage: null,
-        dataQuality:
-          holding.marketValueBase === null ? holding.dataQuality : "complete",
-      })
+      const accountHoldings = holdingsByAccount.get(holding.accountId)
+      if (accountHoldings) accountHoldings.push(holding)
+      else holdingsByAccount.set(holding.accountId, [holding])
     }
-    const rows = [...accounts.values()].map((account) => ({
-      ...account,
-      totalContributionBase:
-        account.projectedCashBase === null
+    const rows = input.balances.map((balance): PortfolioCustodyAccount => {
+      const holdings = holdingsByAccount.get(balance.accountId) ?? []
+      const investmentValueBase = holdings.reduce<Decimal | null>(
+        (total, { marketValueBase }) =>
+          total === null || marketValueBase === null ? null : add(total, marketValueBase),
+        "0",
+      )
+      const projectedCashBase = input.cashBase.get(balance.accountId) ?? null
+      const missingHolding = holdings.find((holding) => holding.marketValueBase === null)
+      return {
+        accountId: balance.accountId,
+        accountName: balance.accountName,
+        accountType: balance.accountTypeCode,
+        accountCurrency: balance.currencyCode,
+        investmentValueBase,
+        projectedCashOriginal: balance.currentBalance,
+        projectedCashBase,
+        totalContributionBase: projectedCashBase === null || investmentValueBase === null
           ? null
-          : add(account.investmentValueBase, account.projectedCashBase),
-      dataQuality:
-        account.projectedCashBase === null
-          ? ("missing_fx" as const)
-          : account.dataQuality,
-    }))
+          : add(investmentValueBase, projectedCashBase),
+        holdingCount: holdings.length,
+        percentage: null,
+        dataQuality: missingHolding?.dataQuality ??
+          (projectedCashBase === null ? "missing_fx" : "complete"),
+      }
+    })
     const valued = rows.filter(
       (row): row is typeof row & { totalContributionBase: Decimal } =>
         row.totalContributionBase !== null &&
-        compareDecimals(row.totalContributionBase, "0") !== -1
+        compareDecimals(row.totalContributionBase, "0") === 1
     )
     const allocation =
-      valued.length === 0
+      valued.length === 0 || rows.some((row) => row.totalContributionBase === null)
         ? null
         : calculateGroupedMarketValueAllocation(
             valued.map((row) => ({

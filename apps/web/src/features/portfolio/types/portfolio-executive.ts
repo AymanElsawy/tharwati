@@ -36,6 +36,8 @@ export interface PortfolioExecutiveViewModel {
   value: {
     marketValue: Decimal | null
     costBasis: Decimal | null
+    availableCash: Decimal | null
+    currentValue: Decimal | null
     unrealizedGainLoss: Decimal | null
     unrealizedReturnPercent: Decimal | null
     performanceDirection: "positive" | "negative" | "neutral" | "unavailable"

@@ -91,7 +91,9 @@ function exposuresFor(
       holding,
     ): holding is PortfolioAnalysisHolding & {
       marketValueBase: Decimal
-    } => holding.marketValueBase !== null,
+    } =>
+      holding.marketValueBase !== null &&
+      compareDecimals(holding.marketValueBase, "0") === 1,
   )
   const result = allocation(
     valued.map((holding) => ({
@@ -248,7 +250,6 @@ export class PortfolioAnalysisService {
   build(input: {
     holdings: PortfolioAnalysisHolding[]
     baseCurrency: string
-    cashValue: Decimal
     accountNames: ReadonlyMap<string, string>
     partial: boolean
   }): PortfolioAnalysis {
@@ -257,56 +258,6 @@ export class PortfolioAnalysisService {
       input.baseCurrency,
       (holding) => holding.assetClass,
     )
-    if (compareDecimals(input.cashValue, "0") === 1) {
-      const combined = allocation([
-        ...assetClass.map((exposure) => ({
-          group: exposure.id,
-          marketValue: exposure.value,
-          currencyCode: input.baseCurrency,
-        })),
-        {
-          group: "cash",
-          marketValue: input.cashValue,
-          currencyCode: input.baseCurrency,
-        },
-      ])
-      if (combined) {
-        for (const exposure of assetClass) {
-          const recalculated = combined.allocations.find(
-            (item) => item.group === exposure.id,
-          )
-          if (recalculated) exposure.percentage = recalculated.allocationPercentage
-        }
-        const cash = combined.allocations.find(
-          (item) => item.group === "cash",
-        )
-        if (cash) {
-          assetClass.push({
-            id: "cash",
-            label: "cash",
-            value: cash.marketValue,
-            percentage: cash.allocationPercentage,
-            offsetPercentage: "0",
-            color:
-              allocationColors[assetClass.length % allocationColors.length],
-            contributorIds: [],
-            contributors: [],
-          })
-        }
-      }
-    }
-    assetClass.sort((left, right) =>
-      compareDecimals(right.value, left.value) ?? 0,
-    )
-    assetClass.forEach((exposure, index) => {
-      exposure.color = allocationColors[index % allocationColors.length]
-    })
-    let assetClassOffset: Decimal = "0"
-    for (const exposure of assetClass) {
-      exposure.offsetPercentage = assetClassOffset
-      assetClassOffset = add(assetClassOffset, exposure.percentage)
-    }
-
     const currency = exposuresFor(
       input.holdings,
       input.baseCurrency,
@@ -330,7 +281,7 @@ export class PortfolioAnalysisService {
       missingClassificationCount: input.holdings.length,
     })
     return {
-      allocation: assetClass,
+      allocation: input.partial ? [] : assetClass,
       diversification: [
         {
           id: "asset_class",

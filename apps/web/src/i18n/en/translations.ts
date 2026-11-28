@@ -425,7 +425,7 @@ export const en = {
   "portfolio.header.description":
     "Review the value, quality, and priorities of your invested wealth.",
   "portfolio.header.scope": "Portfolio scope",
-  "portfolio.header.allAccounts": "All investment accounts",
+  "portfolio.header.allAccounts": "All Brokerage Accounts",
   "portfolio.header.complete": "Valuation complete",
   "portfolio.header.incomplete": "Valuation incomplete",
   "portfolio.header.updating": "Updating portfolio…",
@@ -433,18 +433,21 @@ export const en = {
   "portfolio.value.marketValue": "Current market value",
   "portfolio.value.unrealized": "Unrealized performance",
   "portfolio.value.costBasis": "Total cost basis",
+  "portfolio.value.availableCash": "Available cash",
+  "portfolio.value.currentValue": "Current value",
+  "portfolio.value.unavailable": "Unavailable",
   "portfolio.value.openHoldings": "Open holdings",
   "portfolio.value.coverage": "Valuation coverage",
-  "portfolio.value.coverageCount": "{{valued}} of {{total}} holdings valued",
+  "portfolio.value.coverageCount": "{{valued}} of {{total}} holdings fully valued",
   "portfolio.value.partial":
     "This is a partial valuation. Missing data is disclosed below.",
   "fx.cachedRate": "Using the latest cached exchange rate.",
   "fx.temporaryUnavailable": "Automatic exchange rate temporarily unavailable.",
   "fx.retry": "Retry",
   "fx.unsupportedCurrency": "Unsupported currency pair.",
-  "portfolio.empty.title": "Build your investment portfolio",
+  "portfolio.empty.title": "No securities holdings",
   "portfolio.empty.description":
-    "Add your first investment to begin tracking portfolio value, health, and priorities.",
+    "Securities in the selected Brokerage accounts will appear here.",
   "portfolio.health.eyebrow": "Portfolio Health",
   "portfolio.health.description":
     "A transparent assessment of portfolio structure and data quality.",
@@ -458,7 +461,7 @@ export const en = {
   "portfolio.health.factor.diversification": "Diversification",
   "portfolio.health.factor.concentration": "Concentration",
   "portfolio.health.factor.allocation": "Allocation",
-  "portfolio.health.factor.cash": "Cash",
+  "portfolio.health.factor.cash": "Brokerage cash share",
   "portfolio.health.factor.currency": "Currency exposure",
   "portfolio.health.factor.missing_data": "Data completeness",
   "portfolio.attention.eyebrow": "Advisor view",
@@ -485,9 +488,9 @@ export const en = {
   "portfolio.filters.analytical": "Analytical focus",
   "portfolio.filters.assetClass": "Asset class",
   "portfolio.filters.exposure": "Exposure",
-  "portfolio.allocation.title": "Asset Allocation",
+  "portfolio.allocation.title": "Securities Allocation",
   "portfolio.allocation.description":
-    "Understand how current market value is distributed across supported asset classes.",
+    "See how the market value of your holdings is distributed across asset classes.",
   "portfolio.allocation.chartLabel": "Interactive portfolio allocation chart",
   "portfolio.allocation.legend": "Portfolio allocation legend",
   "portfolio.allocation.contributors": "Largest contributors",
@@ -496,6 +499,8 @@ export const en = {
   "portfolio.allocation.emptyTitle": "Allocation is not available yet",
   "portfolio.allocation.emptyDescription":
     "Add valued investments to begin analyzing portfolio allocation.",
+  "portfolio.allocation.incompleteDescription":
+    "Allocation requires a market value in your base currency for every holding.",
   "portfolio.diversification.title": "Diversification Analysis",
   "portfolio.diversification.description":
     "Review portfolio exposure through one analytical dimension at a time.",

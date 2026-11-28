@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from "vitest"
 
 import type { AccountBalance } from "@/features/account-balances/types/account-balance"
 import type { HoldingDetails } from "@/features/holdings/types/holding"
+import { NetWorthService } from "@/features/net-worth/services/net-worth.service"
 import { PortfolioExecutiveService } from "@/features/portfolio/services/portfolio-executive.service"
 import type {
   HoldingValuationResult,
   PortfolioValuationResult,
   PortfolioValuationSource,
 } from "@/features/portfolio-valuation/types/portfolio-valuation"
+import { ExchangeRateError } from "@/services/exchange-rates"
 
 function sourceHolding(
   id: string,
@@ -97,6 +99,41 @@ function valuation(
     missingExchangeRatePairs: [],
     completenessStatus: "complete",
   }
+}
+
+function balance(accountId: string, options: Partial<AccountBalance> = {}): AccountBalance {
+  return {
+    accountId,
+    accountName: accountId,
+    accountTypeCode: "brokerage",
+    currencyCode: "SAR",
+    isActive: true,
+    openingBalance: "999",
+    ledgerEffect: "-974",
+    currentBalance: "25",
+    ...options,
+  }
+}
+
+function createService(
+  balances: AccountBalance[],
+  holdings: HoldingDetails[],
+  calculate = valuation,
+) {
+  const rates = {
+    resolveCurrentRate: vi.fn(async () => {
+      throw new ExchangeRateError({ code: "rate_unavailable", message: "Test FX unavailable" })
+    }),
+  }
+  const valueHoldings = vi.fn(async (source: PortfolioValuationSource) => calculate(source))
+  const service = new PortfolioExecutiveService(
+    { getSource: async () => ({ baseCurrency: "SAR", holdings }) },
+    { calculate: valueHoldings },
+    { getEligibleWealthCashBalances: async () => balances },
+    new NetWorthService(rates),
+    { getRecentPostedTransactions: async () => [] },
+  )
+  return { service, valueHoldings, rates }
 }
 
 describe("PortfolioExecutiveService", () => {
@@ -201,4 +238,138 @@ describe("PortfolioExecutiveService", () => {
     expect(result.health.score).toBeNull()
     expect(result.insights).toEqual([])
   })
+
+  it("offers cash-only Brokerage accounts and uses their projected balance for Current Value", async () => {
+    const { service } = createService(
+      [
+        balance("brokerage", { currentBalance: "0" }),
+        balance("cash-only", { currentBalance: "9007199254740993.1" }),
+      ],
+      [sourceHolding("one", "brokerage", "brokerage")],
+    )
+    const all = await service.load()
+    expect(all.scopeOptions.map(({ id }) => id)).toEqual(["brokerage", "cash-only"])
+    expect(all.value).toMatchObject({
+      marketValue: "600",
+      availableCash: "9007199254740993.1",
+      currentValue: "9007199254741593.1",
+    })
+    expect(all.analysis.allocation).toMatchObject([{ id: "stock", value: "600", percentage: "100" }])
+
+    const cashOnly = await service.load("cash-only")
+    expect(cashOnly.activeScopeId).toBe("cash-only")
+    expect(cashOnly.isEmpty).toBe(true)
+    expect(cashOnly.value).toMatchObject({
+      marketValue: "0",
+      availableCash: "9007199254740993.1",
+      currentValue: "9007199254740993.1",
+      unrealizedReturnPercent: null,
+    })
+    expect(cashOnly.analysis.allocation).toEqual([])
+    expect(cashOnly.evidence.custody).toMatchObject([{
+      accountId: "cash-only",
+      investmentValueBase: "0",
+      totalContributionBase: "9007199254740993.1",
+      holdingCount: 0,
+    }])
+  })
+
+  it("excludes Cash, Bank, inactive Brokerage accounts, and non-positive holdings", async () => {
+    const brokerageHolding = sourceHolding("one", "brokerage", "brokerage")
+    const { service, valueHoldings, rates } = createService(
+      [
+        balance("brokerage"),
+        balance("cash", { accountTypeCode: "cash", currencyCode: "USD" }),
+        balance("bank", { accountTypeCode: "bank", currencyCode: "USD" }),
+        balance("inactive", { isActive: false, currencyCode: "USD" }),
+      ],
+      [
+        brokerageHolding,
+        { ...sourceHolding("closed", "brokerage", "brokerage"), quantity: "0" },
+        sourceHolding("two", "inactive", "inactive"),
+        sourceHolding("three", "bank", "bank"),
+      ],
+    )
+    const result = await service.load("inactive")
+    expect(result.activeScopeId).toBeNull()
+    expect(result.scopeOptions.map(({ id }) => id)).toEqual(["brokerage"])
+    expect(valueHoldings).toHaveBeenCalledWith({ baseCurrency: "SAR", holdings: [brokerageHolding] })
+    expect(rates.resolveCurrentRate).not.toHaveBeenCalled()
+    expect(result.value).toMatchObject({ availableCash: "25", currentValue: "625" })
+    expect(result.evidence.custody).toMatchObject([{ accountId: "brokerage" }])
+    expect(result.analysis.allocation.map(({ id }) => id)).toEqual(["stock"])
+  })
+
+  it("preserves complete securities values when Brokerage cash FX is unavailable", async () => {
+    const { service } = createService(
+      [balance("brokerage"), balance("foreign-cash", { currencyCode: "USD" })],
+      [sourceHolding("one", "brokerage", "brokerage")],
+    )
+    const result = await service.load()
+    expect(result.value).toMatchObject({
+      availableCash: null,
+      currentValue: null,
+      marketValue: "600",
+      costBasis: "100",
+      unrealizedGainLoss: "500",
+      unrealizedReturnPercent: "500",
+    })
+    expect(result.analysis.allocation).toMatchObject([{ id: "stock", percentage: "100" }])
+    expect(result.completenessStatus).toBe("complete")
+    expect(result.missingData.exchangeRateCount).toBe(1)
+    expect(result.health.factors.map(({ id }) => id)).not.toContain("cash")
+    expect(result.evidence.custody).toMatchObject([
+      { accountId: "brokerage", totalContributionBase: "625", percentage: null },
+      { accountId: "foreign-cash", investmentValueBase: "0", projectedCashBase: null,
+        totalContributionBase: null, dataQuality: "missing_fx" },
+    ])
+  })
+
+  it.each(["cost basis", "market value"] as const)(
+    "preserves only complete summary metrics when %s FX is missing on one holding",
+    async (missingMetric) => {
+      const missingCost = missingMetric === "cost basis"
+      const missingPair = { sourceCurrencyCode: "USD", destinationCurrencyCode: "SAR" }
+      const { service } = createService(
+        [balance("brokerage")],
+        [sourceHolding("one", "brokerage", "brokerage"), sourceHolding("two", "brokerage", "brokerage")],
+        (source) => {
+          const result = valuation(source)
+          return {
+            ...result,
+            holdings: [
+              {
+                ...result.holdings[0],
+                costBasisBase: missingCost ? null : "100",
+                marketValueBase: missingCost ? "600" : null,
+                missingExchangeRate: [missingPair],
+              },
+              result.holdings[1],
+            ],
+            totalCostBasisBase: missingCost ? "100" : "200",
+            totalMarketValueBase: missingCost ? "1000" : "400",
+            missingExchangeRatePairs: [missingPair],
+            completenessStatus: "partial",
+          }
+        },
+      )
+      const result = await service.load()
+      expect(result.completenessStatus).toBe("partial")
+      expect(result.value).toMatchObject({
+        availableCash: "25",
+        currentValue: missingCost ? "1025" : null,
+        marketValue: missingCost ? "1000" : null,
+        costBasis: missingCost ? null : "200",
+        unrealizedGainLoss: null,
+        unrealizedReturnPercent: null,
+        valuedHoldingsCount: 1,
+      })
+      expect(result.analysis.allocation).toHaveLength(missingCost ? 2 : 0)
+      expect(result.evidence.custody[0]).toMatchObject({
+        investmentValueBase: missingCost ? "1000" : null,
+        projectedCashBase: "25",
+        totalContributionBase: missingCost ? "1025" : null,
+      })
+    },
+  )
 })

@@ -66,7 +66,9 @@ export function PortfolioAllocationExplorer({
               {t("portfolio.allocation.emptyTitle")}
             </h3>
             <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-              {t("portfolio.allocation.emptyDescription")}
+              {isPartial
+                ? t("portfolio.allocation.incompleteDescription")
+                : t("portfolio.allocation.emptyDescription")}
             </p>
           </div>
         </div>
@@ -268,11 +270,6 @@ export function PortfolioAllocationExplorer({
         </div>
       )}
 
-      {isPartial ? (
-        <p className="mt-4 text-xs text-amber-800 dark:text-amber-300">
-          {t("portfolio.analysis.partial")}
-        </p>
-      ) : null}
     </section>
   )
 }

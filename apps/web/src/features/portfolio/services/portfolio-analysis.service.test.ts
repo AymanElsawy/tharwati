@@ -49,7 +49,6 @@ describe("PortfolioAnalysisService", () => {
         }),
       ],
       baseCurrency: "SAR",
-      cashValue: "20",
       accountNames: new Map([["account-a", "Brokerage"]]),
       partial: false,
     })
@@ -57,7 +56,6 @@ describe("PortfolioAnalysisService", () => {
     expect(analysis.allocation.map((item) => item.value)).toEqual([
       "60",
       "30",
-      "20",
       "10",
     ])
     expect(
@@ -77,13 +75,16 @@ describe("PortfolioAnalysisService", () => {
         }),
       ],
       baseCurrency: "SAR",
-      cashValue: "0",
       accountNames: new Map([["account-a", "Brokerage"]]),
       partial: true,
     })
 
     expect(analysis.isPartial).toBe(true)
-    expect(analysis.allocation[0].value).toBe("100")
+    expect(analysis.allocation).toEqual([])
+    expect(analysis.diversification[0]).toMatchObject({
+      status: "partial",
+      exposures: [{ value: "100" }],
+    })
     expect(
       analysis.risks.find((risk) => risk.id === "largest_holding")
         ?.provisional,
@@ -98,7 +99,6 @@ describe("PortfolioAnalysisService", () => {
     const analysis = service.build({
       holdings: [holding("one")],
       baseCurrency: "SAR",
-      cashValue: "0",
       accountNames: new Map(),
       partial: false,
     })
@@ -131,7 +131,6 @@ describe("PortfolioAnalysisService", () => {
         }),
       ],
       baseCurrency: "SAR",
-      cashValue: "0",
       accountNames: new Map(),
       partial: false,
     })
@@ -173,7 +172,6 @@ describe("PortfolioAnalysisService", () => {
         }),
       ],
       baseCurrency: "SAR",
-      cashValue: "0",
       accountNames: new Map(),
       partial: false,
     })

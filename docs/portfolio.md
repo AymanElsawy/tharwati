@@ -37,12 +37,13 @@ financial values in widgets.
 The portfolio includes only securities held through accounts whose
 `account_type_code` is `brokerage`:
 
-- all active Brokerage accounts when the scope is All accounts;
+- all active Brokerage accounts when the scope is All Brokerage Accounts;
 - one selected active Brokerage account when an account scope is selected;
 - positive open holdings only;
 - each holding's stored cost basis and current market valuation;
 - the selected Brokerage account's ledger-projected Available Cash where an
-  account Current Value is shown.
+  account Current Value is shown, or the sum of eligible Brokerage balances in
+  the all-account scope.
 
 Gold and Silver are not securities holdings and remain in the Accounts metal
 architecture. They must not appear in Portfolio totals, allocation, filters, or
@@ -88,6 +89,17 @@ Portfolio Analysis retains the Brokerage-specific parts of that implementation:
 - securities allocation;
 - holdings evidence and holding detail;
 - Brokerage custody and Available Cash context.
+
+Web builds the scope picker and custody rows from the active Brokerage
+account roster. Cash-only accounts remain selectable and appear in custody
+with zero invested value. A selection that is no longer active returns to All
+Brokerage Accounts. Available Cash and Current Value remain visible when the
+selected Brokerage accounts have no holdings.
+
+Web's Brokerage cash share uses scoped Brokerage cash and Current Value for
+its separate cash factor. The securities allocation uses only positive
+holdings. Dashboard and Wealth Analysis retain their existing liquidity
+definitions and sources.
 
 The executive shell, overall value presentation, overall allocation pattern,
 and one overall health presentation are adapted for cross-asset Wealth Analysis.
@@ -205,9 +217,9 @@ No missing price, FX rate, conversion, or value is substituted with zero.
 
 ### Aggregate totals and completeness
 
-The view model carries nullable totals and coverage metadata explicitly. On
-Mobile, a fully valued holding has both market value and cost basis in the
-profile base currency. The coverage status distinguishes:
+The view model carries nullable totals and coverage metadata explicitly. A
+fully valued holding has both market value and cost basis in the profile
+base currency. The coverage status distinguishes:
 
 - **Complete**: every in-scope positive holding is fully valued.
 - **Partial**: some in-scope positive holdings are fully valued.
@@ -220,11 +232,14 @@ must never be presented as the complete portfolio total or compared against the
 full cost basis to imply performance. An all-or-nothing nullable aggregate is
 also valid and matches the current Flutter account-level behavior.
 
-Mobile evaluates each total independently. Invested market value requires a
+Web and Mobile evaluate each total independently. Invested market value requires a
 market value for every in-scope holding. Total cost basis requires a converted
 cost basis for every in-scope holding and remains available when quotes are
 missing. Unrealized gain/loss requires both complete totals. Unrealized return
-also requires a positive total cost basis.
+also requires a positive total cost basis. On Web, the securities allocation
+is available when every holding has a base-currency market value. A missing
+cash or cost-basis rate leaves this allocation available when market value is
+complete.
 
 ### Price labels and retrieval time
 
@@ -264,6 +279,12 @@ Available Cash comes from the existing ledger-projected Brokerage balance.
 Current Value requires both Available Cash and the complete holdings market
 value in the profile base currency. Available Cash is excluded from invested
 market value and unrealized performance.
+
+On Web, each account's projected balance is converted with the existing
+current FX resolver. An unavailable cash conversion leaves aggregate Available
+Cash and Current Value unavailable while complete holdings metrics stay
+visible. A cash-only account's Current Value equals its converted Available
+Cash.
 
 ## States and behavior
 
@@ -354,6 +375,9 @@ if later chosen, requires an explicit contract and migration/Edge Function task
 rather than silently changing this client specification.
 
 ## Localization and directionality
+
+Web custody tables and compact cards use the shared Accounts translation
+mapping for account-type labels.
 
 All Portfolio presentation copy supports English and Arabic through the existing
 `AppLanguageScope` catalog pattern. Arabic renders RTL and English renders LTR.

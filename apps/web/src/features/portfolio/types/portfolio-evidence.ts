@@ -48,7 +48,7 @@ export interface PortfolioCustodyAccount {
   accountName: string
   accountType: string
   accountCurrency: string
-  investmentValueBase: Decimal
+  investmentValueBase: Decimal | null
   projectedCashOriginal: Decimal
   projectedCashBase: Decimal | null
   totalContributionBase: Decimal | null

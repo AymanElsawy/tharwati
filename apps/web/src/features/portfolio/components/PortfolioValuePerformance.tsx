@@ -14,6 +14,19 @@ export function PortfolioValuePerformance({
 }) {
   const { language, t } = useTranslation()
   const locale = language === "ar" ? "ar-SA" : "en-US"
+  const cashMetrics = ([
+    ["portfolio.value.availableCash", portfolio.value.availableCash],
+    ["portfolio.value.currentValue", portfolio.value.currentValue],
+  ] as const).map(([label, value]) => (
+    <div key={label} className="border-t border-[var(--color-border)]/60 px-6 py-5 sm:px-8">
+      <dt className="text-xs text-[var(--color-text-secondary)]">{t(label)}</dt>
+      <dd className="mt-2 text-lg font-bold" dir={value === null ? undefined : "ltr"}>
+        {value === null
+          ? t("portfolio.value.unavailable")
+          : formatPortfolioAmount(value, portfolio.baseCurrency, locale)}
+      </dd>
+    </div>
+  ))
 
   if (portfolio.isEmpty) {
     return (
@@ -32,6 +45,9 @@ export function PortfolioValuePerformance({
         <p className="mt-2 max-w-xl text-sm leading-6 text-[var(--color-text-secondary)]">
           {t("portfolio.empty.description")}
         </p>
+        {portfolio.scopeOptions.length > 0 ? (
+          <dl className="mt-5 grid text-start sm:grid-cols-2">{cashMetrics}</dl>
+        ) : null}
       </section>
     )
   }
@@ -102,6 +118,7 @@ export function PortfolioValuePerformance({
         </div>
 
         <dl className="grid border-t border-[var(--color-border)]/60 lg:border-s lg:border-t-0">
+          {cashMetrics}
           <div className="px-6 py-5 sm:px-8">
             <dt className="text-xs text-[var(--color-text-secondary)]">
               {t("portfolio.value.costBasis")}

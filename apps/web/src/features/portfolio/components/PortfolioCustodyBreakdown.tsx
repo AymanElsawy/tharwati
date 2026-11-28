@@ -1,3 +1,4 @@
+import { getAccountTypeLabel } from "@/features/accounts/types/account-form"
 import type { PortfolioCustodyAccount } from "@/features/portfolio/types/portfolio-evidence"
 import {
   formatPortfolioAmount,
@@ -80,7 +81,7 @@ export function PortfolioCustodyBreakdown({
                       >
                         {account.accountName}
                         <span className="text-muted-foreground block text-xs font-normal">
-                          {account.accountType} ·{" "}
+                          {getAccountTypeLabel(account.accountType, t)} ·{" "}
                           {account.accountCurrency}
                         </span>
                       </button>
@@ -155,7 +156,7 @@ export function PortfolioCustodyBreakdown({
                   <span>
                     <strong className="block">{account.accountName}</strong>
                     <span className="text-muted-foreground mt-1 block text-xs">
-                      {account.accountType} ·{" "}
+                      {getAccountTypeLabel(account.accountType, t)} ·{" "}
                       {account.accountCurrency}
                     </span>
                   </span>
